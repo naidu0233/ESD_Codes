@@ -1,0 +1,107 @@
+#include <LPC214x.h> 
+#define BUTTON1 (1U << 10)    
+#define BUTTON2 (1U << 11)     
+#define STEP_DELAY 1000        
+void delay(unsigned int count) 
+{ 
+volatile unsigned int i; 
+for(i = 0; i < count; i++); 
+} 
+void DAC_Init(void) 
+{ 
+PINSEL1 &= ~(3U << 18); 
+PINSEL1 |=  (2U << 18);    
+DACR = 0; 
+} 
+void DAC_Write(unsigned int value) 
+{ 
+DACR = (value & 0x3FFU) << 6; 
+} 
+void Button_Init(void) 
+{ 
+PINSEL0 &= ~((3U << 20) | (3U << 22)); 
+IO0DIR &= ~(BUTTON1 | BUTTON2); 
+} 
+unsigned int Read_Selection(void) 
+{ 
+unsigned int buttons; 
+buttons = IO0PIN; 
+buttons = (~buttons >> 10) & 0x03U;  
+return buttons; 
+} 
+void Square_Wave(void) 
+{ 
+DAC_Write(1023); 
+delay(50000); 
+DAC_Write(0); 
+delay(50000); 
+} 
+void Triangle_Wave(void) 
+{ 
+unsigned int i; 
+for(i = 0; i <= 1023; i += 16) 
+{ 
+DAC_Write(i); 
+delay(STEP_DELAY); 
+} 
+for(i = 1023; i >= 16; i -= 16) 
+{ 
+DAC_Write(i); 
+delay(STEP_DELAY); 
+} 
+DAC_Write(0); 
+} 
+void Sawtooth_Wave(void) 
+{ 
+    unsigned int i; 
+    for(i = 0; i <= 1023; i += 16) 
+    { 
+        DAC_Write(i); 
+        delay(STEP_DELAY); 
+    } 
+    DAC_Write(0); 
+    delay(STEP_DELAY); 
+} 
+unsigned int sine_table[32] = { 
+    512, 612, 707, 791, 866, 927, 974, 1003, 
+    1023, 1003, 974, 927, 866, 791, 707, 612, 
+    512, 412, 317, 233, 158, 97, 50, 21, 
+    0, 21, 50, 97, 158, 233, 317, 412 
+}; 
+void Sine_Wave(void) 
+{ 
+    unsigned int i; 
+    for(i = 0; i < 32; i++) 
+    { 
+        DAC_Write(sine_table[i]); 
+        delay(STEP_DELAY); 
+    } 
+} 
+int main(void) 
+{ 
+    unsigned int selection; 
+    DAC_Init(); 
+    Button_Init(); 
+    while(1) 
+    { 
+        selection = Read_Selection(); 
+        switch(selection) 
+        { 
+            case 0:              
+                Square_Wave(); 
+                break; 
+            case 1:              
+                Triangle_Wave(); 
+                break; 
+            case 2:             
+                Sawtooth_Wave(); 
+                break; 
+            case 3:             
+                Sine_Wave(); 
+                break; 
+            default: 
+                DAC_Write(0); 
+                break; 
+        } 
+    } 
+}  

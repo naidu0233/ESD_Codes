@@ -1,0 +1,203 @@
+// spi master
+#include <LPC214x.h>
+
+#define SPI_CS   (1U << 7)
+#define SPI_SPIF (1U << 7)
+
+void PLL_Init(void)
+{
+    PLL0CON = 0x01;
+    PLL0CFG = 0x24;
+
+    PLL0FEED = 0xAA;
+    PLL0FEED = 0x55;
+
+    while(!(PLL0STAT & (1U << 10)));
+
+    PLL0CON = 0x03;
+
+    PLL0FEED = 0xAA;
+    PLL0FEED = 0x55;
+
+    VPBDIV = 0x00;
+}
+
+void UART0_Init(void)
+{
+    PINSEL0 &= ~(0x0FU);
+    PINSEL0 |= 0x05U;
+
+    U0LCR = 0x83;
+    U0DLL = 98;
+    U0DLM = 0;
+    U0LCR = 0x03;
+    U0FCR = 0x07;
+}
+
+void UART0_Send(char data)
+{
+    while(!(U0LSR & (1U << 5)));
+    U0THR = data;
+}
+
+void UART0_SendString(char *str)
+{
+    while(*str)
+    {
+        UART0_Send(*str++);
+    }
+}
+
+void SPI_Master_Init(void)
+{
+    PINSEL0 &= ~(0x3FU << 8);
+    PINSEL0 |= (0x15U << 8);
+
+    IO0DIR |= SPI_CS;
+    IO0SET = SPI_CS;
+
+    S0SPCCR = 150;
+    S0SPCR = (1U << 5) | (1U << 3);
+}
+
+unsigned char SPI_Transfer(unsigned char data)
+{
+    volatile unsigned int status;
+
+    S0SPDR = data;
+
+    while(!(S0SPSR & SPI_SPIF));
+
+    status = S0SPSR;
+
+    return (unsigned char)S0SPDR;
+}
+
+void Delay(unsigned int count)
+{
+    volatile unsigned int i;
+
+    for(i = 0; i < count; i++);
+}
+
+int main(void)
+{
+    unsigned char received_first;
+    unsigned char received_second;
+
+    PLL_Init();
+    UART0_Init();
+    SPI_Master_Init();
+
+    UART0_SendString("SPI MASTER STARTED\r\n");
+
+    while(1)
+    {
+        IO0CLR = SPI_CS;
+
+        received_first = SPI_Transfer('A');
+
+        UART0_SendString("Master sent: A\r\n");
+
+        Delay(100000);
+
+        received_second = SPI_Transfer(0xFF);
+
+        IO0SET = SPI_CS;
+
+        UART0_SendString("Slave response: ");
+        UART0_Send(received_second);
+        UART0_SendString("\r\n");
+
+        if(received_second == 'B')
+        {
+            UART0_SendString("SUCCESS: Received B from Slave\r\n");
+        }
+        else
+        {
+            UART0_SendString("ERROR: Incorrect response\r\n");
+        }
+
+        UART0_SendString("------------------------\r\n");
+
+        Delay(3000000);
+    }
+}
+
+
+
+//spi slave
+
+#include <LPC214x.h>
+#define SPI_SPIF (1U << 7)
+void PLL_Init(void)
+{
+    PLL0CON = 0x01;
+    PLL0CFG = 0x24;
+    PLL0FEED = 0xAA;
+    PLL0FEED = 0x55;
+    while(!(PLL0STAT & (1U << 10)));
+    PLL0CON = 0x03;
+    PLL0FEED = 0xAA;
+    PLL0FEED = 0x55;
+    VPBDIV = 0x00;
+}
+void UART0_Init(void)
+{
+    PINSEL0 &= ~(0x0FU);
+    PINSEL0 |= 0x05U;
+    U0LCR = 0x83;
+    U0DLL = 98;
+    U0DLM = 0;
+    U0LCR = 0x03;
+    U0FCR = 0x07;
+}
+void UART0_Send(char data)
+{
+    while(!(U0LSR & (1U << 5)));
+    U0THR = data;
+}
+void UART0_SendString(const char *str)
+{
+    while(*str)
+    {
+        UART0_Send(*str++);
+    }
+}
+void SPI_Slave_Init(void)
+{
+    PINSEL0 &= ~(0xFFU << 8);
+    PINSEL0 |= (0x55U << 8);
+    S0SPCR = (1U << 3);
+    S0SPDR = 'B';
+}
+unsigned char SPI_Slave_Receive(void)
+{
+    unsigned int status;
+    unsigned char received;
+    do
+    {
+        status = S0SPSR;
+    }
+    while(!(status & SPI_SPIF));
+    received = (unsigned char)S0SPDR;
+    S0SPDR = 'B';
+    return received;
+}
+int main(void)
+{
+    unsigned char received;
+    PLL_Init();
+    UART0_Init();
+    SPI_Slave_Init();
+    UART0_SendString("SPI SLAVE STARTED\r\n");
+    while(1)
+    {
+        received = SPI_Slave_Receive();
+        UART0_SendString("Received from Master: ");
+        UART0_Send(received);
+        UART0_SendString("\r\n");
+        received = SPI_Slave_Receive();
+        UART0_SendString("Received dummy byte\r\n");
+    }
+}

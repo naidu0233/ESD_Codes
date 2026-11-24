@@ -1,0 +1,280 @@
+#include <LPC214x.h>                 
+
+#define AA   (1U << 2)               
+#define SI   (1U << 3)               
+#define STO  (1U << 4)               
+#define STA  (1U << 5)               
+#define I2EN (1U << 6)               
+
+// Slave address definitions
+#define SLAVE_W  0xA0                
+#define SLAVE_R  0xA1                
+
+// Function prototype
+void UART0_SendHex(unsigned char value); 
+
+// Global diagnostic variables
+volatile unsigned char start_status = 0;  
+volatile unsigned char start_timeout = 0; 
+
+// Initialize PLL: CCLK = 60 MHz, PCLK = 15 MHz
+void PLL_Init(void)
+{
+    PLL0CON = 0x01;                  
+    PLL0CFG = 0x24;                  
+
+    PLL0FEED = 0xAA;                 
+    PLL0FEED = 0x55;                 
+
+    while(!(PLL0STAT & (1U << 10))); 
+
+    PLL0CON = 0x03;                  
+
+    PLL0FEED = 0xAA;                 
+    PLL0FEED = 0x55;                 
+
+    VPBDIV = 0x00;                   
+}
+
+// Initialize UART0 for Virtual Terminal
+void UART0_Init(void)
+{
+    PINSEL0 &= ~(0x0FU);             
+    PINSEL0 |= (0x05U);              
+
+    U0LCR = 0x83;                    
+    U0DLL = 98;                      
+    U0DLM = 0;                       
+    U0LCR = 0x03;                    
+
+    U0FCR = 0x07;                    
+}
+
+// Send one character through UART0
+void UART0_Send(char data)
+{
+    while(!(U0LSR & (1U << 5)));     
+    U0THR = data;                    
+}
+
+// Send a string through UART0
+void UART0_SendString(char *str)
+{
+    while(*str)                     
+    {
+        UART0_Send(*str++);         
+    }
+}
+
+// Initialize I2C0 as Master
+void I2C_Master_Init(void)
+{
+    // Configure I2C0 pins
+    PINSEL0 &= ~(0x0FU << 4);       
+    PINSEL0 |= (0x05U << 4);        
+
+    // Configure I2C clock frequency
+    I2C0SCLH = 75;                  
+    I2C0SCLL = 75;                  
+
+    I2C0CONCLR = 0x6C;               
+
+    I2C0CONSET = I2EN;               
+}
+
+// Wait for I2C operation to complete
+unsigned int I2C_Wait(void)
+{
+    unsigned int timeout = 5000000; 
+
+    while(!(I2C0CONSET & SI))       
+    {
+        if(--timeout == 0)          
+        {
+            return 0;               
+        }
+    }
+
+    return 1;                       
+}
+
+// Generate START condition
+unsigned int I2C_Start(void)
+{
+    I2C0CONSET = STA;               
+
+    I2C0CONCLR = SI;                
+
+    if(!I2C_Wait())                 
+    {
+        start_timeout = 1;          
+        start_status = I2C0STAT & 0xF8U; 
+        return 0;                    
+    }
+
+    start_status = I2C0STAT & 0xF8U; 
+    start_timeout = 0;               
+
+    if(start_status == 0x08U)        
+    {
+        I2C0CONCLR = STA;            
+        return 1;                    
+    }
+
+    return 0;                        
+}
+
+// Write one byte to Slave
+unsigned int I2C_WriteByte(unsigned char data)
+{
+    I2C0DAT = SLAVE_W;               
+
+    I2C0CONCLR = STA | SI;           
+
+    if(!I2C_Wait())                  
+    {
+        return 0;                    
+    }
+
+    if((I2C0STAT & 0xF8U) != 0x18U)  
+    {
+        return 0;                    
+    }
+
+    I2C0DAT = data;                  
+
+    I2C0CONCLR = SI;                 
+
+    if(!I2C_Wait())                  
+    {
+        return 0;                    
+    }
+
+    return ((I2C0STAT & 0xF8U) == 0x28U); 
+}
+
+// Read one byte from Slave
+unsigned int I2C_ReadByte(unsigned char *data)
+{
+    I2C0DAT = SLAVE_R;               
+
+    I2C0CONCLR = STA | SI;           
+
+    if(!I2C_Wait())                  
+    {
+        return 0;                    
+    }
+
+    if((I2C0STAT & 0xF8U) != 0x40U)  
+    {
+        return 0;                    
+    }
+
+    I2C0CONCLR = AA;                 
+    I2C0CONCLR = SI;                 
+
+    if(!I2C_Wait())                  
+    {
+        return 0;                    
+    }
+
+    if((I2C0STAT & 0xF8U) != 0x58U)  
+    {
+        return 0;                    
+    }
+
+    *data = I2C0DAT;                 
+
+    return 1;                        
+}
+
+// Convert and display an 8-bit hexadecimal value
+void UART0_SendHex(unsigned char value)
+{
+    const char hex[] = "0123456789ABCDEF"; 
+
+    UART0_Send(hex[(value >> 4) & 0x0F]);  
+    UART0_Send(hex[value & 0x0F]);        
+}
+
+// Generate STOP condition
+void I2C_Stop(void)
+{
+    I2C0CONSET = STO;                
+    I2C0CONCLR = SI;                 
+}
+
+// Main function
+int main(void)
+{
+    unsigned char received;         
+    unsigned int i;                 
+    unsigned int stage;             
+    unsigned int success;           
+
+    PLL_Init();                      
+    UART0_Init();                    
+    I2C_Master_Init();               
+
+    UART0_SendString("I2C MASTER STARTED\r\n"); 
+
+    while(1)                         
+    {
+        success = 0;                 
+        stage = 0;                   
+
+        // Step 1: Generate START
+        if(I2C_Start())               
+        {
+            stage = 1;                
+
+            // Step 2: Send data A
+            if(I2C_WriteByte('A'))    
+            {
+                stage = 2;            
+
+                I2C_Stop();           
+
+                // Wait for STOP condition to complete
+                for(i = 0; i < 10000; i++); 
+
+                // Step 3: Generate another START
+                if(I2C_Start())       
+                {
+                    stage = 3;        
+
+                    // Step 4: Read response B
+                    if(I2C_ReadByte(&received)) 
+                    {
+                        success = 1;  
+                    }
+                }
+            }
+        }
+
+        I2C_Stop();                   
+
+        if(success)                   
+        {
+            UART0_SendString("Sent: A\r\n"); 
+            UART0_SendString("Received: ");  
+            UART0_Send(received);            
+            UART0_SendString("\r\n");        
+        }
+        else                          
+        {
+            UART0_SendString("I2C ERROR AT STAGE: "); 
+            UART0_Send('0' + stage);                
+
+            UART0_SendString("\r\nI2C STATUS: 0x"); 
+            UART0_SendHex(start_status);            
+
+            UART0_SendString("\r\nSTART TIMEOUT: "); 
+            UART0_Send('0' + start_timeout);         
+
+            UART0_SendString("\r\n");                
+        }
+
+        for(i = 0; i < 2000000; i++); 
+    }
+}

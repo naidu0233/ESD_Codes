@@ -1,0 +1,113 @@
+#include <LPC214x.h> 
+#define LCD_DATA_MASK (0xFFU << 16)   
+#define RS (1U << 8)                 
+#define EN (1U << 9)                 
+unsigned int adc_value; 
+unsigned int voltage_mv; 
+void delay(unsigned int count) 
+{ 
+    unsigned int i, j; 
+    for(i = 0; i < count; i++) 
+        for(j = 0; j < 6000; j++); 
+} 
+void lcd_command(unsigned char cmd) 
+{ 
+    IO1CLR = LCD_DATA_MASK; 
+    IO1SET = ((unsigned int)cmd << 16) & LCD_DATA_MASK; 
+    IO0CLR = RS; 
+    IO0SET = EN; 
+    delay(1); 
+    IO0CLR = EN; 
+    delay(2); 
+} 
+void lcd_data(unsigned char data) 
+{ 
+    IO1CLR = LCD_DATA_MASK; 
+    IO1SET = ((unsigned int)data << 16) & LCD_DATA_MASK; 
+    IO0SET = RS; 
+    IO0SET = EN; 
+    delay(1); 
+    IO0CLR = EN; 
+    delay(2); 
+} 
+void lcd_string(char *str) 
+{ 
+    while(*str) 
+        lcd_data(*str++); 
+} 
+void lcd_init(void) 
+{ 
+    delay(20); 
+    lcd_command(0x38);             
+    lcd_command(0x0C);               
+    lcd_command(0x06);            
+    lcd_command(0x01);               
+    delay(5); 
+} 
+void ADC_Init(void) 
+{ 
+    PINSEL1 &= ~(3U << 24); 
+    PINSEL1 |=  (1U << 24);          
+    AD0CR = (1U << 1) |              
+            (14U << 8) |             
+            (1U << 21);              
+} 
+unsigned int ADC_Read(void) 
+{ 
+    unsigned int result; 
+    AD0CR &= ~(7U << 24); 
+    AD0CR |= (1U << 24);             
+    while((AD0GDR & (1U << 31)) == 0);   
+    result = (AD0GDR >> 6) & 0x3FF;  
+    return result; 
+} 
+void lcd_number(unsigned int num) 
+{ 
+    char digits[5]; 
+    int i = 0; 
+    if(num == 0) 
+    { 
+        lcd_data('0'); 
+        return; 
+    } 
+    while(num > 0 && i < 5) 
+    { 
+        digits[i++] = (num % 10) + '0'; 
+        num = num / 10; 
+    } 
+    while(i > 0) 
+        lcd_data(digits[--i]); 
+} 
+// Displays voltage as X.XXV 
+void lcd_voltage(unsigned int mv) 
+{ 
+    lcd_data((mv / 1000) + '0'); 
+    lcd_data('.'); 
+    lcd_data(((mv % 1000) / 100) + '0'); 
+    lcd_data(((mv % 100) / 10) + '0'); 
+    lcd_data('V'); 
+} 
+int main(void) 
+{ 
+    PINSEL0 &= ~((3U << 16) | (3U << 18));   
+    PINSEL2 = 0x00000000;                    
+    IO0DIR |= RS | EN; 
+    IO1DIR |= LCD_DATA_MASK; 
+    IO0CLR = RS | EN; 
+    IO1CLR = LCD_DATA_MASK; 
+    lcd_init(); 
+    ADC_Init(); 
+    while(1) 
+    { 
+        adc_value = ADC_Read(); 
+        voltage_mv = (adc_value * 3300U) / 1023U;  
+        lcd_command(0x80);           
+        lcd_string("ADC: "); 
+        lcd_number(adc_value); 
+        lcd_string("   ");           
+        lcd_command(0xC0);           
+        lcd_string("Voltage: "); 
+        lcd_voltage(voltage_mv); 
+        delay(10); 
+    } 
+} 

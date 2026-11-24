@@ -1,0 +1,153 @@
+#include <LPC214x.h>                  
+
+// I2C control bit definitions
+#define AA   (1U << 2)                
+#define SI   (1U << 3)                
+#define STO  (1U << 4)                
+#define STA  (1U << 5)                
+#define I2EN (1U << 6)                
+
+// Slave address definition
+#define SLAVE_ADDRESS 0xA0            
+
+// Initialize PLL: CCLK = 60 MHz, PCLK = 15 MHz
+void PLL_Init(void)
+{
+    PLL0CON = 0x01;                   
+    PLL0CFG = 0x24;                   
+
+    PLL0FEED = 0xAA;                  
+    PLL0FEED = 0x55;                  
+
+    while(!(PLL0STAT & (1U << 10)));  
+
+    PLL0CON = 0x03;                   
+
+    PLL0FEED = 0xAA;                  
+    PLL0FEED = 0x55;                  
+
+    VPBDIV = 0x00;                    
+}
+
+// Initialize UART0 for Virtual Terminal
+void UART0_Init(void)
+{
+    PINSEL0 &= ~(0x0FU);              
+    PINSEL0 |= (0x05U);               
+
+    U0LCR = 0x83;                     
+    U0DLL = 98;                       
+    U0DLM = 0;                        
+    U0LCR = 0x03;                     
+
+    U0FCR = 0x07;                     
+}
+
+// Send one character through UART0
+void UART0_Send(char data)
+{
+    while(!(U0LSR & (1U << 5)));      
+    U0THR = data;                     
+}
+
+// Send a string through UART0
+void UART0_SendString(char *str)
+{
+    while(*str)                      
+    {
+        UART0_Send(*str++);           
+    }
+}
+
+// Initialize I2C0 as Slave
+void I2C_Slave_Init(void)
+{
+    PINSEL0 &= ~(0x0FU << 4);         
+    PINSEL0 |= (0x05U << 4);          
+
+    I2C0CONCLR = 0x6C;                
+
+    I2C0ADR = SLAVE_ADDRESS;          
+
+    I2C0CONSET = I2EN | AA;           
+}
+
+// Main function
+int main(void)
+{
+    unsigned char received = 0;       
+    unsigned int received_flag = 0;   
+
+    PLL_Init();                       
+    UART0_Init();                     
+    I2C_Slave_Init();                  
+
+    UART0_SendString("I2C SLAVE STARTED\r\n"); 
+
+    while(1)                          
+    {
+        if(I2C0CONSET & SI)            
+        {
+            switch(I2C0STAT & 0xF8U)  
+            {
+                // Own SLA+W received and ACK returned
+                case 0x60:
+                    I2C0CONSET = AA;  
+                    I2C0CONCLR = SI;  
+                    break;            
+
+                // Data received and ACK returned
+                case 0x80:
+                    received = I2C0DAT; 
+                    received_flag = 1;  
+
+                    I2C0CONSET = AA;   
+                    I2C0CONCLR = SI;   
+                    break;             
+
+                // STOP or repeated START received
+                case 0xA0:
+                    I2C0CONSET = AA;   
+                    I2C0CONCLR = SI;   
+                    break;             
+
+                // Own SLA+R received and ACK returned
+                case 0xA8:
+                    I2C0DAT = 'B';     
+
+                    I2C0CONSET = AA;   
+                    I2C0CONCLR = SI;   
+                    break;             
+
+                // Data transmitted and ACK received
+                case 0xB8:
+                    I2C0CONCLR = AA;   
+                    I2C0CONCLR = SI;   
+                    break;             
+
+                // Data transmitted and NACK received
+                case 0xC0:
+                    I2C0CONSET = AA;   
+                    I2C0CONCLR = SI;   
+
+                    if(received_flag) 
+                    {
+                        UART0_SendString("Received: "); 
+                        UART0_Send(received);           
+                        UART0_SendString("\r\n");       
+
+                        UART0_SendString("Sent: B\r\n"); 
+
+                        received_flag = 0;              
+                    }
+                    break;                               
+
+                // Default event handling
+                default:
+                    I2C0CONSET = AA;   
+                    I2C0CONCLR = SI;   
+                    break;             
+            }
+        }
+    }
+}

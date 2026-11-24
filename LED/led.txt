@@ -1,0 +1,19 @@
+#include <LPC214x.h> 
+#define LED (1U << 10)    
+void delay(unsigned int count) 
+{ 
+volatile unsigned int i; 
+for(i = 0; i < count; i++); 
+} 
+int main(void) 
+{ 
+PINSEL0 &= ~(3U << 20);    
+IO0DIR |= LED;             
+while(1) 
+{ 
+IO0SET = LED; 
+delay(10000000); 
+IO0CLR = LED; 
+delay(10000000); 
+} 
+} 

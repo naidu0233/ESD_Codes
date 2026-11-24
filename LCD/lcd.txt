@@ -1,0 +1,59 @@
+#include <LPC214x.h> 
+#define LCD_DATA_MASK (0xFFU << 16)  
+#define RS (1U << 8)                 
+#define EN (1U << 9)                 
+void delay(unsigned int count) 
+{ 
+    unsigned int i, j; 
+    for(i = 0; i < count; i++) 
+        for(j = 0; j < 6000; j++); 
+} 
+void lcd_command(unsigned char cmd) 
+{ 
+    IO1CLR = LCD_DATA_MASK; 
+    IO1SET = ((unsigned int)cmd << 16) & LCD_DATA_MASK; 
+    IO0CLR = RS; 
+    IO0SET = EN; 
+    delay(1); 
+    IO0CLR = EN; 
+    delay(2); 
+} 
+void lcd_data(unsigned char data) 
+{ 
+    IO1CLR = LCD_DATA_MASK; 
+    IO1SET = ((unsigned int)data << 16) & LCD_DATA_MASK; 
+    IO0SET = RS; 
+    IO0SET = EN; 
+    delay(1); 
+    IO0CLR = EN; 
+    delay(2); 
+} 
+void lcd_string(char *str) 
+{ 
+    while(*str) 
+        lcd_data(*str++); 
+} 
+void lcd_init(void) 
+{ 
+    delay(20); 
+    lcd_command(0x38);               
+    lcd_command(0x0C);               
+    lcd_command(0x06);                
+    lcd_command(0x01);               
+    delay(5); 
+} 
+int main(void) 
+{ 
+    PINSEL0 &= ~((3U << 16) | (3U << 18));   
+    PINSEL2 = 0x00000000;                     
+    IO0DIR |= RS | EN; 
+    IO1DIR |= LCD_DATA_MASK; 
+    IO0CLR = RS | EN; 
+    IO1CLR = LCD_DATA_MASK; 
+    lcd_init(); 
+    lcd_command(0x80);               
+    lcd_string("Welcome to AIT"); 
+    lcd_command(0xC0);               
+    lcd_string("M.Tech VLSI & ES"); 
+while(1); 
+}
