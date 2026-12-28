@@ -213,4 +213,3 @@ These fundamental experiments can be extended into more advanced embedded applic
 
 **Note:** This repository is intended for educational and practical learning purposes as part of Embedded Systems Laboratory coursework.
 
-If you find this repository useful for learning ARM7 microcontroller programming and peripheral interfacing, feel free to explore the experiments and use them as a reference for your embedded systems projects.
